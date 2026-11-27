@@ -1,0 +1,26 @@
+# Companion LangGraph/FastAPI hub. This Blueprint creates ONLY the new
+# typhoon-mun-agents web service. It does not modify the existing typhoon-mun
+# Node service (srv-dbbd6ljbc2fs73aot0tg) or any other existing resources.
+#
+# Uses SQLite on the instance disk (default DATABASE_URL). There is no
+# databases: block — do not add Render Postgres (free or paid).
+# Free web services have ephemeral disks: SQLite data is lost on spin-down,
+# deploy, and restart.
+# Leave MODEL_API_KEY unset to run in stub/test mode. Do not invent keys.
+
+services:
+  - type: web
+    name: typhoon-mun-agents
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        value: sqlite:///./data/hub.db
+      - key: CORS_ORIGINS
+        value: https://typhoon-mun.onrender.com
+      - key: KNOWLEDGE_TURN_LIMIT
+        value: "10"
