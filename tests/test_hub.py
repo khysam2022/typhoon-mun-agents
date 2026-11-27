@@ -126,3 +126,54 @@ def test_provisional_report_and_export():
     assert md.status_code == 200
     assert "Japan will share early-warning technology." in md.text
     assert "ghostwrite" in md.text.lower() or "student's own wording" in md.text.lower()
+
+
+def test_demo_page_walks_through_four_agent_flow():
+    r = client.get("/")
+    assert r.status_code == 200
+    html = r.text
+    assert "four-agent workshop" in html.lower() or "Four-agent" in html or "four-agent" in html
+    assert "Shared session transcript" in html
+    assert "10-turn cap" in html or "Knowledge turns" in html
+    assert "/v1/sessions/'+sid+'/callback" in html or "/callback" in html
+    assert "Export speech" in html
+    assert "/export.md" in html
+    assert "process report" in html.lower()
+    for label in ("情境建構", "知識供給", "視域協調", "元認知評價"):
+        assert label in html
+
+
+def test_telemetry_events_and_process_dimensions():
+    s = _session()
+    sid = s["id"]
+    client.post(f"/v1/sessions/{sid}/chat", json={"agent": "context", "message": "What is our disaster exposure?"})
+    client.post(f"/v1/sessions/{sid}/drafts", json={"text": "We propose a regional early-warning compact."})
+    client.post(f"/v1/sessions/{sid}/chat", json={"agent": "perspective", "message": "Please challenge this draft."})
+    client.post(
+        f"/v1/sessions/{sid}/drafts",
+        json={"text": "We propose a regional early-warning compact and a loss-and-damage window."},
+    )
+
+    sess = client.get(f"/v1/sessions/{sid}")
+    assert sess.status_code == 200
+    body = sess.json()
+    kinds = {e["kind"] for e in body["events"]}
+    assert "session_created" in kinds
+    assert "draft_submitted" in kinds
+    assert "role_exchange" in kinds
+    assert body["role_exchange_count"] == 1
+    assert len(body["draft_revisions"]) == 1
+
+    rep = client.get(f"/v1/sessions/{sid}/report")
+    assert rep.status_code == 200
+    report = rep.json()
+    assert report["status"] == "provisional"
+    assert report["rubric_confirmed"] is False
+    assert report["weight_of_final_grade_percent"] == 20
+    dims = report["process_dimensions"]
+    assert "dialogue_quality" in dims
+    assert "logical_gaps" in dims
+    assert "human_ai_collaboration" in dims
+    assert report["metrics"]["draft_revision_count"] == 1
+    assert report["metrics"]["role_exchange_count"] == 1
+    assert "session_created" in {e["kind"] for e in report["events"]}

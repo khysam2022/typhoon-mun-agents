@@ -40,6 +40,41 @@ def provisional_report(session: dict[str, Any], messages: list[dict[str, Any]]) 
         collaboration += min(15, callbacks * 5)
     collaboration = max(0, min(100, collaboration))
 
+    events = list(session.get("events") or [])
+    has_draft = bool((session.get("draft") or "").strip())
+
+    # Named process dimensions from the requirements doc. These are qualitative
+    # notes only — not a teacher-confirmed 20% grade.
+    dialogue_quality = []
+    if len(user_msgs) >= 4:
+        dialogue_quality.append(f"Student completed {len(user_msgs)} dialogue turns across {len(agents_used) or 0} agent(s).")
+    elif user_msgs:
+        dialogue_quality.append("Dialogue has started but is still short; more turns would give a richer process record.")
+    else:
+        dialogue_quality.append("No student–agent dialogue recorded yet.")
+    if "context" in agents_used and "knowledge" in agents_used:
+        dialogue_quality.append("Knowledge work happened after context, so the shared transcript could be reused.")
+
+    logic_gaps = []
+    if has_draft and not knowledge_used:
+        logic_gaps.append("A draft exists without recorded knowledge-gathering turns; evidence coverage may be thin.")
+    if role_exchanges and not revisions:
+        logic_gaps.append("Role-exchange happened, but no later draft revision was stored.")
+    if has_draft and role_exchanges == 0:
+        logic_gaps.append("A draft was submitted but has not yet been challenged in a role-exchange round.")
+    if not logic_gaps:
+        logic_gaps.append("No automatic logic-gap flag from telemetry alone; qualitative judgement waits on the confirmed rubric.")
+
+    collaboration_notes = []
+    if has_draft:
+        collaboration_notes.append("Student submitted their own draft (agents are not allowed to ghostwrite it).")
+    if role_exchanges:
+        collaboration_notes.append(f"Used {role_exchanges} role-exchange critique round(s).")
+    if callbacks:
+        collaboration_notes.append(f"Used {callbacks} knowledge callback(s), then could return to perspective.")
+    if not (has_draft or role_exchanges or callbacks):
+        collaboration_notes.append("Human–AI collaboration metrics are still empty (no draft, role-exchange, or callback yet).")
+
     return {
         "status": "provisional",
         "weight_of_final_grade_percent": 20,
@@ -53,7 +88,13 @@ def provisional_report(session: dict[str, Any], messages: list[dict[str, Any]]) 
             "callback_count": callbacks,
             "role_exchange_count": role_exchanges,
             "draft_revision_count": len(revisions),
-            "has_final_draft": bool((session.get("draft") or "").strip()),
+            "has_final_draft": has_draft,
+            "event_count": len(events),
+        },
+        "process_dimensions": {
+            "dialogue_quality": dialogue_quality,
+            "logical_gaps": logic_gaps,
+            "human_ai_collaboration": collaboration_notes,
         },
         "observations": notes or ["Process telemetry captured; qualitative scoring waits on the confirmed rubric."],
         "disclaimer": (

@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Typhoon MUN Agent Hub — four-agent workshop</title>
+<style>
+  :root{
+    --bg:#0f172a; --panel:#1e293b; --panel2:#273549; --border:#334155;
+    --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --accent2:#818cf8;
+    --green:#34d399; --yellow:#fbbf24; --red:#f87171;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text)}
+  header{padding:16px 20px;border-bottom:1px solid var(--border);background:linear-gradient(135deg,#0c4a6e,#1e3a8a)}
+  header h1{margin:0;font-size:1.15rem}
+  .hint{color:#bae6fd;font-size:.85rem;margin:.35rem 0 0}
+  .hint a{color:#fff}
+  main{max-width:1100px;margin:0 auto;padding:16px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px}
+  .card h2{margin:0 0 8px;font-size:.98rem;color:var(--accent)}
+  .steps{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 0}
+  .step{border:1px solid var(--border);background:var(--panel2);color:var(--muted);border-radius:999px;padding:6px 10px;font-size:.78rem}
+  .step.on{background:var(--accent2);color:#fff;border-color:var(--accent2)}
+  .step.done{background:#134e4a;color:var(--green);border-color:#115e59}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+  label{font-size:.78rem;color:var(--muted)}
+  input,textarea,select,button{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:var(--text)}
+  button{background:var(--accent);color:#082f49;font-weight:700;border:0;cursor:pointer}
+  button.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--border)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{border:1px solid var(--border);background:var(--panel2);border-radius:999px;padding:4px 10px;font-size:.75rem;color:var(--muted)}
+  .chip strong{color:var(--text)}
+  .grid{display:grid;grid-template-columns:1.1fr .9fr;gap:14px}
+  @media(max-width:800px){.grid{grid-template-columns:1fr}}
+  .log{height:420px;overflow:auto;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px}
+  .msg{margin:8px 0;padding:8px 10px;border-radius:10px;font-size:.88rem;line-height:1.45;max-width:95%}
+  .msg.user{background:#0369a1;margin-left:auto}
+  .msg.assistant{background:#334155}
+  .msg .who{font-size:.72rem;color:#cbd5e1;margin-bottom:3px}
+  .empty{color:var(--muted);font-size:.85rem;padding:12px}
+  .status{min-height:1.2em;font-size:.82rem;color:var(--yellow);margin-top:6px}
+  .status.err{color:var(--red)}
+  .status.ok{color:var(--green)}
+  pre.report{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:12px;overflow:auto;white-space:pre-wrap;font-size:.8rem}
+  .guide{font-size:.88rem;color:var(--muted);margin:0 0 10px;line-height:1.45}
+</style>
+</head>
+<body>
+<header>
+  <h1>Typhoon MUN Agent Hub — four-agent workshop</h1>
+  <p class="hint">Companion demo only. The live classroom site stays at <a href="https://typhoon-mun.onrender.com">typhoon-mun.onrender.com</a>. 360° / multimodal scenes remain T-1 on that site (lowest-priority item; not rebuilt here). All four agents share one session so later agents can see earlier turns.</p>
+</header>
+<main>
+  <section class="card">
+    <h2>Workshop path</h2>
+    <p class="guide">Walk the four agents in order: set a country, gather facts (context), collect evidence with a hard turn cap (knowledge), submit your own draft, take stakeholder critique (perspective), optionally callback to knowledge, then generate a provisional process report and export the speech.</p>
+    <div class="steps" id="steps">
+      <span class="step on" data-step="session">1. Session / country</span>
+      <span class="step" data-step="context">2. 情境建構</span>
+      <span class="step" data-step="knowledge">3. 知識供給 (10-turn cap)</span>
+      <span class="step" data-step="draft">4. Student draft</span>
+      <span class="step" data-step="perspective">5. 視域協調 + callback</span>
+      <span class="step" data-step="report">6. Process report + export</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>1. Create a shared session</h2>
+    <div class="row">
+      <label>Student <input id="name" value="Demo Student"></label>
+      <label>Country <input id="country" value="Philippines"></label>
+      <button id="btn-create" onclick="createS()">Create session</button>
+    </div>
+    <div class="chips" id="chips"><span class="chip">No session yet</span></div>
+    <div class="status" id="status"></div>
+  </section>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Talk to an agent</h2>
+      <p class="guide" id="guide">Create a session first. After that, start with the Context Builder (情境建構) using factual follow-up questions only.</p>
+      <div class="row">
+        <select id="agent">
+          <option value="context">情境建構 / context</option>
+          <option value="knowledge">知識供給 / knowledge</option>
+          <option value="perspective">視域協調 / perspective</option>
+          <option value="metacog">元認知評價 / metacog (optional chat)</option>
+        </select>
+        <span class="chip">Active: <strong id="active">—</strong></span>
+      </div>
+      <textarea id="msg" rows="4" style="width:100%" placeholder="Your message to the selected agent"></textarea>
+      <div class="row">
+        <button onclick="send()">Send</button>
+      </div>
+      <h2 style="margin-top:16px">Student draft (you write it; agents will not ghostwrite)</h2>
+      <textarea id="draft" rows="5" style="width:100%" placeholder="Paste or type your own opening speech / position draft"></textarea>
+      <div class="row">
+        <button onclick="saveDraft()">Submit / revise draft</button>
+        <button class="secondary" id="btn-cb" onclick="cb()" disabled>Callback to knowledge</button>
+        <button class="secondary" id="btn-back" onclick="back()" disabled>Return from callback</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Shared session transcript</h2>
+      <p class="guide">Every agent reads this same log. The knowledge and perspective agents must not repeat questions already asked in context.</p>
+      <div class="log" id="log"><div class="empty">Shared context will appear here after you create a session and chat.</div></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Process report and speech export</h2>
+    <p class="guide">Telemetry is collected silently: dialogue turns, draft revisions, role-exchange rounds, and callbacks. The auto report is clearly marked provisional (20% of grade after the teacher confirms a rubric). Export downloads only the student’s own wording.</p>
+    <div class="row">
+      <button class="secondary" onclick="rep()">Generate process report</button>
+      <button class="secondary" onclick="downloadSpeech()">Export speech (.md)</button>
+    </div>
+    <pre class="report" id="report">No report yet.</pre>
+  </section>
+</main>
+<script>
+let sid=null, state=null;
+const $ = id => document.getElementById(id);
+function setStatus(msg, kind){
+  const el=$('status');
+  el.textContent=msg||'';
+  el.className='status'+(kind?(' '+kind):'');
+}
+function errText(j, fallback){
+  if(!j) return fallback;
+  if(typeof j.detail==='string') return j.detail;
+  if(Array.isArray(j.detail)) return j.detail.map(d=>d.msg||JSON.stringify(d)).join('; ');
+  if(j.error) return j.error;
+  return fallback;
+}
+async function api(path, opt){
+  const r=await fetch(path, Object.assign({headers:{'Content-Type':'application/json'}}, opt||{}));
+  const t=await r.text();
+  let j; try{j=JSON.parse(t)}catch(e){j={raw:t,status:r.status}}
+  if(!r.ok) throw new Error(errText(j,t||('HTTP '+r.status)));
+  return j;
+}
+function renderChips(){
+  if(!state){ $('chips').innerHTML='<span class="chip">No session yet</span>'; return; }
+  const rem=state.knowledge_turns_remaining;
+  const bits=[
+    ['Session', state.id.slice(0,8)+'…'],
+    ['Country', state.country],
+    ['Active agent', state.active_agent],
+    ['Knowledge turns', state.knowledge_turns_used+' / '+state.knowledge_turn_limit+' (remaining '+rem+')'],
+    ['Role-exchange', state.role_exchange_count],
+    ['Callbacks', state.callback_count],
+    ['Draft revisions', (state.draft_revisions||[]).length],
+  ];
+  if(state.pending_return_agent) bits.push(['Callback return to', state.pending_return_agent]);
+  $('chips').innerHTML=bits.map(([k,v])=>'<span class="chip">'+k+': <strong>'+String(v)+'</strong></span>').join('');
+  $('active').textContent=state.active_agent||'—';
+  $('btn-cb').disabled=!(sid && state.knowledge_turns_remaining>0);
+  $('btn-back').disabled=!(sid && state.pending_return_agent);
+  const hasCtx=(state.messages||[]).some(m=>m.agent==='context');
+  const hasKnow=(state.knowledge_turns_used||0)>0;
+  const hasDraft=!!(state.draft||'').trim();
+  const hasPers=state.role_exchange_count>0;
+  const hasRep=!!state.report;
+  const mark=(id,cls)=>{const el=document.querySelector('.step[data-step="'+id+'"]'); if(el) el.className='step '+cls;};
+  mark('session','done');
+  mark('context', hasCtx?'done':(sid?'on':''));
+  mark('knowledge', hasKnow?'done':(hasCtx&&!hasDraft?'on':''));
+  mark('draft', hasDraft?'done':(hasKnow?'on':''));
+  mark('perspective', hasPers?'done':(hasDraft?'on':''));
+  mark('report', hasRep?'done':(hasDraft?'on':''));
+  const guides={
+    context:'Recommended next: ask the Context Builder (情境建構) for factual country background only. It will not draft your stance.',
+    knowledge:'Recommended next: use the Knowledge Supplier (知識供給). It is Socratic, reads the shared transcript, and stops at the turn cap. It will not auto-write a first draft.',
+    perspective:'Recommended next: submit your own draft, then chat with the Perspective Coordinator (視域協調). It only questions and challenges. Use callback if you need more evidence, then return.',
+    report:'You can generate the provisional process report and export the speech file for offline MUN.'
+  };
+  let g=guides.context;
+  if(hasCtx && !hasDraft) g=guides.knowledge;
+  if(hasDraft) g=guides.perspective;
+  if(hasPers) g=guides.report;
+  if(state.pending_return_agent) g='You are in a callback to the Knowledge Supplier. Ask a follow-up, then click “Return from callback” to resume perspective critique.';
+  $('guide').textContent=g;
+  if(!hasDraft && hasCtx) $('agent').value='knowledge';
+  if(!hasCtx) $('agent').value='context';
+  if(hasDraft && !state.pending_return_agent) $('agent').value='perspective';
+  if(state.pending_return_agent) $('agent').value='knowledge';
+}
+function renderLog(){
+  const box=$('log');
+  const msgs=(state&&state.messages)||[];
+  if(!msgs.length){ box.innerHTML='<div class="empty">Shared context will appear here after you create a session and chat.</div>'; return; }
+  const names={context:'情境建構 / context',knowledge:'知識供給 / knowledge',perspective:'視域協調 / perspective',metacog:'元認知評價 / metacog'};
+  box.innerHTML=msgs.map(m=>{
+    const who=m.role==='user'?'Student':(names[m.agent]||m.agent);
+    return '<div class="msg '+m.role+'"><div class="who">'+who+'</div>'+escapeHtml(m.content||'')+'</div>';
+  }).join('');
+  box.scrollTop=box.scrollHeight;
+}
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+}
+async function refresh(){
+  if(!sid) return;
+  state=await api('/v1/sessions/'+sid);
+  if(state.draft && !$('draft').value) $('draft').value=state.draft;
+  renderChips(); renderLog();
+}
+async function createS(){
+  try{
+    state=await api('/v1/sessions',{method:'POST',body:JSON.stringify({student_name:$('name').value,country:$('country').value})});
+    sid=state.id;
+    setStatus('Session created. All four agents now share this transcript.','ok');
+    renderChips(); renderLog();
+  }catch(e){ setStatus(e.message,'err'); }
+}
+async function send(){
+  if(!sid) return setStatus('Create a session first.','err');
+  try{
+    const j=await api('/v1/sessions/'+sid+'/chat',{method:'POST',body:JSON.stringify({agent:$('agent').value,message:$('msg').value})});
+    $('msg').value='';
+    state=j;
+    setStatus('Reply from '+j.active_agent+(j.mode?(' ('+j.mode+' mode)'):'')+'. Shared transcript updated.','ok');
+    renderChips(); renderLog();
+  }catch(e){ setStatus(e.message,'err'); }
+}
+async function saveDraft(){
+  if(!sid) return setStatus('Create a session first.','err');
+  try{
+    state=await api('/v1/sessions/'+sid+'/drafts',{method:'POST',body:JSON.stringify({text:$('draft').value})});
+    setStatus('Draft stored as your own wording. Next: chat with the Perspective Coordinator. It will not edit this text.','ok');
+    renderChips(); renderLog();
+  }catch(e){ setStatus(e.message,'err'); }
+}
+async function cb(){
+  if(!sid) return setStatus('Create a session first.','err');
+  try{
+    state=await api('/v1/sessions/'+sid+'/callback',{method:'POST'});
+    setStatus(state.notice||'Callback opened to the Knowledge Supplier.','ok');
+    renderChips(); renderLog();
+  }catch(e){ setStatus(e.message,'err'); }
+}
+async function back(){
+  if(!sid) return setStatus('Create a session first.','err');
+  try{
+    state=await api('/v1/sessions/'+sid+'/callback/return',{method:'POST'});
+    setStatus(state.notice||'Returned from callback.','ok');
+    renderChips(); renderLog();
+  }catch(e){ setStatus(e.message,'err'); }
+}
+async function rep(){
+  if(!sid) return setStatus('Create a session first.','err');
+  try{
+    const j=await api('/v1/sessions/'+sid+'/report');
+    $('report').textContent=JSON.stringify(j,null,2);
+    state=await api('/v1/sessions/'+sid);
+    setStatus('Provisional process report generated. Rubric is not teacher-confirmed yet.','ok');
+    renderChips();
+  }catch(e){ setStatus(e.message,'err'); }
+}
+async function downloadSpeech(){
+  if(!sid) return setStatus('Create a session first.','err');
+  try{
+    const r=await fetch('/v1/sessions/'+sid+'/export.md');
+    if(!r.ok) throw new Error('Export failed ('+r.status+')');
+    const blob=await r.blob();
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download='mun-speech.md';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    setStatus('Speech file downloaded (student wording only).','ok');
+  }catch(e){ setStatus(e.message,'err'); }
+}
+</script>
+</body>
+</html>

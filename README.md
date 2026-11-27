@@ -88,6 +88,10 @@ pip install pytest httpx
 pytest -q
 ```
 
+## Demo workshop (GET `/`)
+
+The home page is a guided four-agent walkthrough: create a session, chat with each agent, see the shared transcript, watch the knowledge turn cap, submit a student-written draft, run role-exchange and callback/return, generate a *provisional* process report, and export the speech as Markdown. It is not the live classroom UI.
+
 ## What was deliberately not done
 
 - No Render service, database, or Blueprint was created.

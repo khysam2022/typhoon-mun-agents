@@ -4,6 +4,7 @@ import json
 import secrets
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException
@@ -55,6 +56,21 @@ def _load(session_id: str) -> tuple[db.SessionRow, list[db.MessageRow], dict[str
         msg_dicts = list(payload["messages"])
         sess = {k: v for k, v in payload.items() if k != "messages"}
         return row, messages, sess, msg_dicts
+
+
+
+def _event_dicts(rows: list[db.EventRow]) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": e.id,
+            "kind": e.kind,
+            "detail": e.detail,
+            "created_at": e.created_at.isoformat() if e.created_at else None,
+        }
+        for e in rows
+    ]
+
+
 
 
 class CreateSessionIn(BaseModel):
@@ -111,9 +127,14 @@ def create_session(body: CreateSessionIn, x_hub_token: str | None = Header(defau
 @app.get("/v1/sessions/{session_id}")
 def get_session(session_id: str, x_hub_token: str | None = Header(default=None)) -> dict[str, Any]:
     _check_token(x_hub_token)
-    _, _, sess, msgs = _load(session_id)
-    sess["messages"] = msgs
-    return sess
+    with db.session_scope() as s:
+        row = db.get_session(s, session_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="Session not found")
+        messages = db.list_messages(s, session_id)
+        sess = db.session_to_dict(row, messages)
+        sess["events"] = _event_dicts(db.list_events(s, session_id))
+        return sess
 
 
 @app.post("/v1/sessions/{session_id}/chat")
@@ -147,10 +168,18 @@ def chat(session_id: str, body: ChatIn, x_hub_token: str | None = Header(default
             {"agent": m.agent, "role": m.role, "content": m.content}
             for m in messages
         ]
-        result = run_turn(sess, msg_dicts, agent, body.message)
+        prior_roles = int(row.role_exchange_count or 0)
+        try:
+            result = run_turn(sess, msg_dicts, agent, body.message)
+        except Exception as exc:
+            s.rollback()
+            # Do not leak secrets from provider errors.
+            raise HTTPException(status_code=502, detail=f"Model call failed: {type(exc).__name__}") from exc
 
         # Persist any counters the graph updated (role-exchange).
         row.role_exchange_count = int(sess.get("role_exchange_count") or row.role_exchange_count)
+        if row.role_exchange_count > prior_roles:
+            db.add_event(s, session_id, "role_exchange", f"round={row.role_exchange_count}")
         reply = result.get("reply") or ""
         db.add_message(s, session_id, agent, "assistant", reply)
         s.commit()
@@ -230,9 +259,11 @@ def report(session_id: str, x_hub_token: str | None = Header(default=None)) -> d
             raise HTTPException(status_code=404, detail="Session not found")
         messages = db.list_messages(s, session_id)
         sess = db.session_to_dict(row, messages)
+        sess["events"] = _event_dicts(db.list_events(s, session_id))
         generated = provisional_report(sess, sess["messages"])
         row.report_json = json.dumps(generated, ensure_ascii=False)
         s.commit()
+        generated["events"] = sess["events"]
         return generated
 
 
@@ -249,70 +280,10 @@ def export_md(session_id: str, x_hub_token: str | None = Header(default=None)) -
     )
 
 
+DEMO_HTML = (Path(__file__).with_name("demo.html")).read_text(encoding="utf-8")
+
+
 @app.get("/", response_class=HTMLResponse)
 def demo() -> str:
-    """Tiny standalone demo. Not wired into the live typhoon-mun UI yet."""
-    return """<!doctype html>
-<meta charset="utf-8">
-<title>Typhoon MUN Agent Hub (companion, not production UI)</title>
-<style>
- body{font-family:system-ui,sans-serif;max-width:860px;margin:24px auto;padding:0 16px;background:#0f172a;color:#e2e8f0}
- h1{font-size:1.15rem} .hint{color:#94a3b8;font-size:.9rem}
- input,textarea,select,button{font:inherit;padding:8px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#e2e8f0}
- button{background:#38bdf8;color:#082f49;font-weight:700;border:0;cursor:pointer}
- pre{background:#1e293b;padding:12px;border-radius:8px;overflow:auto;white-space:pre-wrap}
- .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
-</style>
-<h1>Typhoon MUN Agent Hub — local / companion demo</h1>
-<p class="hint">This is not the live student site. The production UI remains at typhoon-mun.onrender.com. This page only exercises the new LangGraph hub.</p>
-<div class="row">
-  <input id="name" placeholder="Student name" value="Demo Student">
-  <input id="country" placeholder="Country" value="Philippines">
-  <button onclick="createS()">Create session</button>
-</div>
-<div class="row">
-  <select id="agent">
-    <option value="context">情境建構 / context</option>
-    <option value="knowledge">知識供給 / knowledge</option>
-    <option value="perspective">視域協調 / perspective</option>
-    <option value="metacog">元認知評價 / metacog</option>
-  </select>
-  <textarea id="msg" rows="3" style="flex:1" placeholder="Message"></textarea>
-  <button onclick="send()">Send</button>
-</div>
-<div class="row">
-  <textarea id="draft" rows="4" style="flex:1" placeholder="Student's own draft (not written by an agent)"></textarea>
-  <button onclick="saveDraft()">Submit draft</button>
-  <button onclick="cb()">Callback to knowledge</button>
-  <button onclick="back()">Return from callback</button>
-  <button onclick="rep()">Process report</button>
-</div>
-<pre id="out">No session yet.</pre>
-<script>
-let sid=null;
-const out=document.getElementById('out');
-async function api(path, opt){
-  const r=await fetch(path, Object.assign({headers:{'Content-Type':'application/json'}}, opt||{}));
-  const t=await r.text();
-  let j; try{j=JSON.parse(t)}catch(e){j={raw:t,status:r.status}}
-  if(!r.ok) throw new Error((j.detail||t||r.status));
-  return j;
-}
-async function createS(){
-  const j=await api('/v1/sessions',{method:'POST',body:JSON.stringify({student_name:name.value,country:country.value})});
-  sid=j.id; out.textContent=JSON.stringify(j,null,2);
-}
-async function send(){
-  if(!sid) return alert('Create a session first');
-  const j=await api('/v1/sessions/'+sid+'/chat',{method:'POST',body:JSON.stringify({agent:agent.value,message:msg.value})});
-  msg.value=''; out.textContent=JSON.stringify({reply:j.reply,mode:j.mode,active_agent:j.active_agent,knowledge_turns_used:j.knowledge_turns_used,role_exchange_count:j.role_exchange_count,messages:j.messages},null,2);
-}
-async function saveDraft(){
-  const j=await api('/v1/sessions/'+sid+'/drafts',{method:'POST',body:JSON.stringify({text:draft.value})});
-  out.textContent=JSON.stringify(j,null,2);
-}
-async function cb(){ out.textContent=JSON.stringify(await api('/v1/sessions/'+sid+'/callback',{method:'POST'}),null,2); }
-async function back(){ out.textContent=JSON.stringify(await api('/v1/sessions/'+sid+'/callback/return',{method:'POST'}),null,2); }
-async function rep(){ out.textContent=JSON.stringify(await api('/v1/sessions/'+sid+'/report'),null,2); }
-</script>
-"""
+    """Guided four-agent workshop. Not wired into the live typhoon-mun UI yet."""
+    return DEMO_HTML
